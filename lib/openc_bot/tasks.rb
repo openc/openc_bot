@@ -121,7 +121,10 @@ namespace :bot do
         logger.info({service: "run_task", event: "run_end", bot_name: bot_name, bot_run_id: bot_run_id, ok: true, duration_s: (Time.now - start_at), run_result: res}.to_json)
       end
     rescue Exception => e
-      logger.error({service: "run_task", event: "run_error", bot_name: bot_name, bot_run_id: bot_run_id, ok: false, duration_s: (Time.now - start_at), message: e.message}.to_json)
+      log_bot_run_task_rescue(
+        logger, skip_service: "run_task", error_service: "run_task",
+        bot_name: bot_name, bot_run_id: bot_run_id, start_at: start_at, error: e
+      )
       raise e unless e.message[/already running/i]
     end
   end
@@ -150,7 +153,10 @@ namespace :bot do
         logger.info({service: "run2_task", event: "run_end", bot_name: bot_name, bot_run_id: bot_run_id, ok: true, duration_s: (Time.now - start_at), run_result: res}.to_json)
       end
     rescue Exception => e
-      logger.error({service: "run_task", event: "run_error", bot_name: bot_name, bot_run_id: bot_run_id, ok: false, duration_s: (Time.now - start_at), message: e.message}.to_json)
+      log_bot_run_task_rescue(
+        logger, skip_service: "run2_task", error_service: "run_task",
+        bot_name: bot_name, bot_run_id: bot_run_id, start_at: start_at, error: e
+      )
       raise e unless e.message[/already running/i]
     end
   end
@@ -241,6 +247,36 @@ def create_bot(template_name = "bot")
     puts "Added rspec and byebug to Gemfile at #{file}"
   end
   puts "Please run 'bundle install'"
+end
+
+def log_bot_run_task_rescue(logger, skip_service:, error_service:, bot_name:, bot_run_id:, start_at:, error:)
+  duration_s = Time.now - start_at
+  if error.message[/already running/i]
+    logger.info(
+      {
+        service: skip_service,
+        event: "run_skip",
+        bot_name: bot_name,
+        bot_run_id: bot_run_id,
+        ok: true,
+        duration_s: duration_s,
+        reason: "process_lock",
+        message: error.message,
+      }.to_json,
+    )
+  else
+    logger.error(
+      {
+        service: error_service,
+        event: "run_error",
+        bot_name: bot_name,
+        bot_run_id: bot_run_id,
+        ok: false,
+        duration_s: duration_s,
+        message: error.message,
+      }.to_json,
+    )
+  end
 end
 
 def get_bot_name
