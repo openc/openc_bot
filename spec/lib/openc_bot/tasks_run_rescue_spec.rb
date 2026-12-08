@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "json"
+require "rake"
 
 load File.expand_path("../../../lib/openc_bot/tasks.rb", __dir__)
 
