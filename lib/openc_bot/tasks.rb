@@ -249,21 +249,34 @@ def create_bot(template_name = "bot")
   puts "Please run 'bundle install'"
 end
 
+def pid_file_age_seconds(error_message)
+  match = error_message.match(/\Aalready running\s+(.+)\z/i)
+  return nil unless match
+
+  pid_path = match[1].strip
+  return nil if pid_path.empty? || !File.exist?(pid_path)
+
+  (Time.now - File.mtime(pid_path)).to_i
+rescue StandardError
+  nil
+end
+
 def log_bot_run_task_rescue(logger, skip_service:, error_service:, bot_name:, bot_run_id:, start_at:, error:)
   duration_s = Time.now - start_at
   if error.message[/already running/i]
-    logger.info(
-      {
-        service: skip_service,
-        event: "run_skip",
-        bot_name: bot_name,
-        bot_run_id: bot_run_id,
-        ok: true,
-        duration_s: duration_s,
-        reason: "process_lock",
-        message: error.message,
-      }.to_json,
-    )
+    payload = {
+      service: skip_service,
+      event: "run_skip",
+      bot_name: bot_name,
+      bot_run_id: bot_run_id,
+      skipped: true,
+      duration_s: duration_s,
+      reason: "process_lock",
+      message: error.message,
+    }
+    lock_age_s = pid_file_age_seconds(error.message)
+    payload[:lock_age_s] = lock_age_s unless lock_age_s.nil?
+    logger.warn(payload.to_json)
   else
     logger.error(
       {
