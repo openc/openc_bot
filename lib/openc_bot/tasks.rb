@@ -121,7 +121,10 @@ namespace :bot do
         logger.info({service: "run_task", event: "run_end", bot_name: bot_name, bot_run_id: bot_run_id, ok: true, duration_s: (Time.now - start_at), run_result: res}.to_json)
       end
     rescue Exception => e
-      logger.error({service: "run_task", event: "run_error", bot_name: bot_name, bot_run_id: bot_run_id, ok: false, duration_s: (Time.now - start_at), message: e.message}.to_json)
+      log_bot_run_task_rescue(
+        logger, skip_service: "run_task", error_service: "run_task",
+        bot_name: bot_name, bot_run_id: bot_run_id, start_at: start_at, error: e
+      )
       raise e unless e.message[/already running/i]
     end
   end
@@ -150,7 +153,10 @@ namespace :bot do
         logger.info({service: "run2_task", event: "run_end", bot_name: bot_name, bot_run_id: bot_run_id, ok: true, duration_s: (Time.now - start_at), run_result: res}.to_json)
       end
     rescue Exception => e
-      logger.error({service: "run_task", event: "run_error", bot_name: bot_name, bot_run_id: bot_run_id, ok: false, duration_s: (Time.now - start_at), message: e.message}.to_json)
+      log_bot_run_task_rescue(
+        logger, skip_service: "run2_task", error_service: "run_task",
+        bot_name: bot_name, bot_run_id: bot_run_id, start_at: start_at, error: e
+      )
       raise e unless e.message[/already running/i]
     end
   end
@@ -241,6 +247,49 @@ def create_bot(template_name = "bot")
     puts "Added rspec and byebug to Gemfile at #{file}"
   end
   puts "Please run 'bundle install'"
+end
+
+def pid_file_age_seconds(error_message)
+  match = error_message.match(/\Aalready running\s+(.+)\z/i)
+  return nil unless match
+
+  pid_path = match[1].strip
+  return nil if pid_path.empty? || !File.exist?(pid_path)
+
+  (Time.now - File.mtime(pid_path)).to_i
+rescue StandardError
+  nil
+end
+
+def log_bot_run_task_rescue(logger, skip_service:, error_service:, bot_name:, bot_run_id:, start_at:, error:)
+  duration_s = Time.now - start_at
+  if error.message[/already running/i]
+    payload = {
+      service: skip_service,
+      event: "run_skip",
+      bot_name: bot_name,
+      bot_run_id: bot_run_id,
+      skipped: true,
+      duration_s: duration_s,
+      reason: "process_lock",
+      message: error.message,
+    }
+    lock_age_s = pid_file_age_seconds(error.message)
+    payload[:lock_age_s] = lock_age_s unless lock_age_s.nil?
+    logger.warn(payload.to_json)
+  else
+    logger.error(
+      {
+        service: error_service,
+        event: "run_error",
+        bot_name: bot_name,
+        bot_run_id: bot_run_id,
+        ok: false,
+        duration_s: duration_s,
+        message: error.message,
+      }.to_json,
+    )
+  end
 end
 
 def get_bot_name
